@@ -8,6 +8,7 @@ import authRouter from "./modules/auth/auth.routes.js";
 import { me } from "./modules/auth/auth.controller.js";
 import monitorsRouter from "./modules/monitors/monitors.routes.js";
 import incidentsRouter from "./modules/incidents/incidents.routes.js";
+import notificationsRouter from "./modules/notifications/notifications.routes.js";
 
 const app = express();
 
@@ -50,6 +51,7 @@ app.use("/api/v1/auth", authRouter);
 app.get("/api/v1/users/me", requireAuth, me);
 app.use("/api/v1/monitors", monitorsRouter);
 app.use("/api/v1/incidents", incidentsRouter);
+app.use("/api/v1/notifications", notificationsRouter);
 
 // 404 handler for unknown routes
 app.use(notFoundHandler);

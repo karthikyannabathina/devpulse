@@ -1,5 +1,7 @@
 import { prisma } from "../../db/prisma.js";
 import { AppError } from "../auth/auth.service.js";
+import { sendIncidentNotification } from "../notifications/notifications.service.js";
+import { generateIncidentAnalysis } from "../ai/aiAnalysis.service.js";
 
 const FAILURE_THRESHOLD = 3;
 const RECOVERY_THRESHOLD = 2;
@@ -49,6 +51,8 @@ export const evaluateMonitorIncident = async (
       recentChecks.every((c) => !c.success);
 
     if (hitFailureThreshold) {
+      let createdIncidentId: string | null = null;
+
       try {
         await prisma.$transaction(async (tx) => {
           const incident = await tx.incident.create({
@@ -58,15 +62,17 @@ export const evaluateMonitorIncident = async (
             },
           });
 
+          createdIncidentId = incident.id;
+
           await tx.incidentEvent.create({
             data: {
               incidentId: incident.id,
               eventType: "OPENED",
               metadata: {
-      message: `Opened automatically after ${FAILURE_THRESHOLD} consecutive failed checks${
-        errorCategory ? ` (${errorCategory})` : ""
-      }.`,
-    },
+                message: `Opened automatically after ${FAILURE_THRESHOLD} consecutive failed checks${
+                  errorCategory ? ` (${errorCategory})` : ""
+                }.`,
+              },
             },
           });
         });
@@ -74,6 +80,32 @@ export const evaluateMonitorIncident = async (
         console.log(
           `[incidents] OPENED incident for monitor ${monitorId} (${FAILURE_THRESHOLD} consecutive failures)`
         );
+
+        if (createdIncidentId) {
+          const monitorInfo = await prisma.monitor.findUnique({
+            where: { id: monitorId },
+            select: { url: true },
+          });
+
+          const recentCheck = await prisma.monitorCheck.findFirst({
+            where: { monitorId },
+            orderBy: { checkedAt: "desc" },
+            select: { statusCode: true },
+          });
+
+          await sendIncidentNotification(
+            createdIncidentId,
+            "OPENED",
+            "oncall@devpulse.local"
+          );
+
+          await generateIncidentAnalysis(
+            createdIncidentId,
+            monitorInfo?.url ?? "unknown",
+            errorCategory,
+            recentCheck?.statusCode ?? null
+          );
+        }
       } catch (err) {
         // If two concurrent worker jobs race, our partial unique index prevents duplicates.
         if (
@@ -117,14 +149,20 @@ export const evaluateMonitorIncident = async (
             incidentId: activeIncident.id,
             eventType: "RESOLVED",
             metadata: {
-      message: `Resolved automatically after ${RECOVERY_THRESHOLD} consecutive successful checks.`,
-    },
+              message: `Resolved automatically after ${RECOVERY_THRESHOLD} consecutive successful checks.`,
+            },
           },
         });
       });
 
       console.log(
         `[incidents] RESOLVED incident ${activeIncident.id} for monitor ${monitorId}`
+      );
+
+      await sendIncidentNotification(
+        activeIncident.id,
+        "RESOLVED",
+        "oncall@devpulse.local"
       );
     }
   }
@@ -161,6 +199,12 @@ export const getIncidentById = async (userId: string, incidentId: string) => {
       events: {
         orderBy: { createdAt: "asc" },
       },
+      aiAnalyses: {
+        orderBy: { createdAt: "desc" },
+      },
+      notifications: {
+        orderBy: { createdAt: "desc" },
+      },
     },
   });
 
@@ -196,7 +240,10 @@ export const acknowledgeIncident = async (
   return prisma.$transaction(async (tx) => {
     const updated = await tx.incident.update({
       where: { id: existing.id },
-      data: { status: "ACKNOWLEDGED" },
+      data: {
+        status: "ACKNOWLEDGED",
+        acknowledgedAt: new Date(),
+      },
     });
 
     await tx.incidentEvent.create({
@@ -204,8 +251,8 @@ export const acknowledgeIncident = async (
         incidentId: existing.id,
         eventType: "ACKNOWLEDGED",
         metadata: {
-      message: "Incident acknowledged by user.",
-    },
+          message: "Incident acknowledged by user.",
+        },
       },
     });
 
@@ -245,9 +292,9 @@ export const resolveIncident = async (userId: string, incidentId: string) => {
       data: {
         incidentId: existing.id,
         eventType: "RESOLVED",
-       metadata: {
-      message: "Incident resolved manually by user.",
-    },
+        metadata: {
+          message: "Incident resolved manually by user.",
+        },
       },
     });
 
