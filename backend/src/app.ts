@@ -6,6 +6,7 @@ import { notFoundHandler, errorHandler } from "./middleware/errorHandler.js";
 import { requireAuth } from "./middleware/requireAuth.js";
 import authRouter from "./modules/auth/auth.routes.js";
 import { me } from "./modules/auth/auth.controller.js";
+import monitorsRouter from "./modules/monitors/monitors.routes.js";
 
 const app = express();
 
@@ -46,6 +47,7 @@ app.get("/health/ready", async (_req, res) => {
 // Auth & User routes
 app.use("/api/v1/auth", authRouter);
 app.get("/api/v1/users/me", requireAuth, me);
+app.use("/api/v1/monitors", monitorsRouter);
 
 // 404 handler for unknown routes
 app.use(notFoundHandler);
