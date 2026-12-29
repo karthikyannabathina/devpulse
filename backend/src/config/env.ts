@@ -10,9 +10,20 @@ const parsePort = (value: string | undefined): number => {
   return port;
 };
 
+const requireEnv = (name: string, value: string | undefined): string => {
+  if (!value) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+};
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: parsePort(process.env.PORT),
-  databaseUrl: process.env.DATABASE_URL ?? "postgresql://devpulse:devpulse_dev_password@localhost:5432/devpulse?schema=public",
-  redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
+  databaseUrl: requireEnv("DATABASE_URL", process.env.DATABASE_URL),
+  redisUrl: requireEnv("REDIS_URL", process.env.REDIS_URL),
+  jwtAccessSecret: requireEnv("JWT_ACCESS_SECRET", process.env.JWT_ACCESS_SECRET),
+  jwtRefreshSecret: requireEnv("JWT_REFRESH_SECRET", process.env.JWT_REFRESH_SECRET),
+  jwtAccessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN ?? "15m",
+  jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? "7d",
 } as const;
