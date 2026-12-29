@@ -13,4 +13,6 @@ const parsePort = (value: string | undefined): number => {
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: parsePort(process.env.PORT),
+  databaseUrl: process.env.DATABASE_URL ?? "postgresql://devpulse:devpulse_dev_password@localhost:5432/devpulse?schema=public",
+  redisUrl: process.env.REDIS_URL ?? "redis://localhost:6379",
 } as const;
