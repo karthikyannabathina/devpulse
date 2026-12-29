@@ -7,6 +7,7 @@ import {
   redisConnection,
   type MonitorCheckJobData,
 } from "../queues/monitorQueue.js";
+import { evaluateMonitorIncident } from "../modules/incidents/incidents.service.js";
 
 const categorizeError = (err: unknown): string => {
   if (err instanceof Error) {
@@ -64,6 +65,8 @@ const runHttpCheck = async (monitorId: string): Promise<void> => {
       errorCategory,
     },
   });
+
+  await evaluateMonitorIncident(monitor.id, success, errorCategory);
 
   console.log(
     `[worker] ${monitor.name} (${monitor.url}) -> ${
