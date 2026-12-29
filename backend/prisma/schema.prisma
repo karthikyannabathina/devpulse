@@ -6,3 +6,222 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+// ==========================================
+// Enums (Fixed Domain States)
+// ==========================================
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum HttpMethod {
+  GET
+}
+
+enum IncidentStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum IncidentEventType {
+  OPENED
+  ACKNOWLEDGED
+  RESOLVED
+  MANUAL_RESOLVED
+  CHECK_FAILED_AGAIN
+}
+
+enum AIAnalysisStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  UNAVAILABLE
+}
+
+enum AIConfidence {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum NotificationChannel {
+  EMAIL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+// ==========================================
+// Identity & Multi-Tenancy
+// ==========================================
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshTokens      RefreshToken[]
+  ownedOrganizations Organization[]       @relation("OrganizationOwner")
+  memberships        OrganizationMember[]
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  ownerId   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner    User                 @relation("OrganizationOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members  OrganizationMember[]
+  monitors Monitor[]
+
+  @@index([ownerId])
+}
+
+model OrganizationMember {
+  id             String           @id @default(uuid())
+  organizationId String
+  userId         String
+  role           OrganizationRole @default(OWNER)
+  createdAt      DateTime         @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+}
+
+// ==========================================
+// Monitoring & Check History
+// ==========================================
+
+model Monitor {
+  id                 String     @id @default(uuid())
+  organizationId     String
+  name               String
+  url                String
+  method             HttpMethod @default(GET)
+  intervalSeconds    Int
+  timeoutMs          Int
+  expectedStatusCode Int        @default(200)
+  isActive           Boolean    @default(true)
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  checks       MonitorCheck[]
+  incidents    Incident[]
+
+  @@index([organizationId, isActive])
+}
+
+model MonitorCheck {
+  id             String   @id @default(uuid())
+  monitorId      String
+  success        Boolean
+  statusCode     Int?
+  responseTimeMs Int
+  errorCategory  String?
+  checkedAt      DateTime @default(now())
+
+  monitor Monitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+
+  @@index([monitorId, checkedAt(sort: Desc)])
+}
+
+// ==========================================
+// Incidents, Audit Events, AI & Notifications
+// ==========================================
+
+model Incident {
+  id             String         @id @default(uuid())
+  monitorId      String
+  status         IncidentStatus @default(OPEN)
+  startedAt      DateTime       @default(now())
+  acknowledgedAt DateTime?
+  resolvedAt     DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  monitor       Monitor         @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  events        IncidentEvent[]
+  aiAnalyses    AIAnalysis[]
+  notifications Notification[]
+
+  @@index([monitorId, status])
+  @@index([startedAt])
+}
+
+model IncidentEvent {
+  id         String            @id @default(uuid())
+  incidentId String
+  eventType  IncidentEventType
+  metadata   Json?
+  createdAt  DateTime          @default(now())
+
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@index([incidentId, createdAt])
+}
+
+model AIAnalysis {
+  id                String           @id @default(uuid())
+  incidentId        String
+  status            AIAnalysisStatus @default(PENDING)
+  summary           String?
+  possibleCauses    Json
+  recommendedChecks Json
+  confidence        AIConfidence?
+  evidence          Json
+  provider          String
+  model             String
+  promptVersion     String
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@index([incidentId])
+}
+
+model Notification {
+  id           String              @id @default(uuid())
+  incidentId   String
+  eventType    IncidentEventType
+  channel      NotificationChannel @default(EMAIL)
+  recipient    String
+  status       NotificationStatus  @default(PENDING)
+  attemptCount Int                 @default(0)
+  sentAt       DateTime?
+  createdAt    DateTime            @default(now())
+
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@unique([incidentId, eventType, channel, recipient])
+  @@index([status, createdAt])
+}
